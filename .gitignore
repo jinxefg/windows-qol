@@ -1,0 +1,11 @@
+# Windows / editor cruft
+Thumbs.db
+desktop.ini
+*.tmp
+*.log
+
+# PowerShell transcript/state
+*.psd1.bak
+
+# OS
+.DS_Store
