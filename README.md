@@ -1,14 +1,16 @@
 # Windows QoL — Astraea's toolkit for Allysa ✨
 
 Everyday-life automations for your Windows desktop & laptop. No dev stuff — just a
-tidier machine, a cleaner gaming session, and a way to reclaim disk space. All plain
-PowerShell, safe by default, and easy to schedule or bind to a hotkey.
+tidier machine, a cleaner gaming session, reclaimed disk space, and organized photos.
+All plain PowerShell, safe by default, and easy to schedule or bind to a hotkey.
 
 | Script | What it does | Safety |
 |--------|--------------|--------|
 | `downloads-janitor.ps1` | Sorts your Downloads by file type + sweeps stale files to the Recycle Bin | **Dry-run by default**, deletes only to Recycle Bin (recoverable) |
 | `game-mode.ps1` | One toggle: closes background hogs + max power plan for gaming, then restores everything | **Fully reversible** — remembers your real state |
 | `duplicate-finder.ps1` | Finds byte-identical media (photos, video, music) and reclaims the space | **Report-only by default**, always keeps one copy, removes to Recycle Bin |
+| `big-file-finder.ps1` | Surfaces your biggest space hogs with size, age + last-opened — so you know what's safe to clear | **Report-only**; clearing is gated behind a staleness filter |
+| `photo-organizer.ps1` | Sorts photos/videos into `Year\Month` folders by the date the shot was *taken* (EXIF) | **Dry-run by default**, only ever moves/copies — **never deletes** |
 
 ---
 
@@ -21,7 +23,7 @@ is the standard, safe setting — it still blocks unsigned scripts from the inte
 Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned
 ```
 
-Run that once, per machine. Then drop these two files somewhere memorable, e.g.
+Run that once, per machine. Then drop these files somewhere memorable, e.g.
 `C:\Users\<you>\Scripts\`.
 
 ---
@@ -169,16 +171,106 @@ and `-MinSizeKB` (default 10) skips tiny files like thumbnails.
 
 ---
 
+## 4. Big File Finder
+
+Find out what's actually eating your disk. **Report-only** — it never changes anything
+unless you deliberately ask:
+
+```powershell
+.\big-file-finder.ps1
+```
+
+That lists the 30 biggest files (≥100 MB) across your user profile, each with its
+**size**, **age** (days since modified), and **last-opened** (days since read). The
+combo is the point: a huge file you opened yesterday is probably something you want; a
+huge file you haven't touched in a year is a far safer thing to clear.
+
+**Handy variants:**
+
+```powershell
+# The 50 biggest files over 500 MB on the D: drive
+.\big-file-finder.ps1 -Path "D:\" -Top 50 -MinSizeMB 500
+
+# Big videos / disk images not modified in 6 months — report only
+.\big-file-finder.ps1 -Extension .mp4,.mkv,.iso -OlderThanDays 180
+
+# Save the full list to a spreadsheet
+.\big-file-finder.ps1 -Top 0 -CsvPath hogs.csv
+```
+
+**Clearing files is deliberately gated.** `-Apply` sends files to the Recycle Bin, but
+it *refuses* to run on size alone — because your biggest files are often ones you want
+(games, videos, projects). You must narrow it with a staleness filter first:
+
+```powershell
+# Recycle big files you haven't modified OR opened in a year
+.\big-file-finder.ps1 -OlderThanDays 365 -NotOpenedDays 365 -Apply
+```
+
+(Use `-Force` to override the guard and clear purely by size — only when you mean it.)
+
+> **Last-opened caveat:** Windows often disables last-access-time tracking by default,
+> so the "OPENED" column can just mirror the modified date. The script flags this when
+> it looks unreliable. `-OlderThanDays` (modified time) is always dependable; treat
+> `-NotOpenedDays` as a hint. To turn real tracking on (admin, going forward):
+> `fsutil behavior set DisableLastAccess 0`.
+
+---
+
+## 5. Photo Organizer
+
+Sorts your photos (and optionally videos) into dated `Year\Month` folders using the
+date each shot was **actually taken** — read from the photo's EXIF data, not the file's
+copy date. **Always dry-run first** — it prints the whole plan and changes nothing:
+
+```powershell
+.\photo-organizer.ps1
+```
+
+Happy with the plan? Commit it:
+
+```powershell
+.\photo-organizer.ps1 -Apply
+```
+
+That organizes your Pictures library **in place** into e.g. `2023\07`. Files with no
+readable EXIF date (screenshots, most PNGs/HEIC/RAW, videos) fall back to the earliest
+file timestamp — every row shows which date source was used (`exif` vs `file`), so you
+can trust the result. It's **idempotent**: a photo already in its correct dated folder
+is left alone, so you can re-run it after adding new photos.
+
+**Handy variants:**
+
+```powershell
+# Copy a camera dump into a tidy dated tree on E:, keeping the originals
+.\photo-organizer.ps1 -Source "D:\Camera Dump" -Dest "E:\Photos" -Copy -Apply
+
+# Photos AND videos, folders named like 2023\07-July
+.\photo-organizer.ps1 -Include Both -Scheme 'Year\MonthName' -Apply
+
+# Just one folder per year
+.\photo-organizer.ps1 -Scheme 'Year' -Apply
+```
+
+**It never deletes.** `-Apply` only *moves* files (or *copies* with `-Copy`); the worst
+case is a photo sitting in a different folder, one move away from undone. Name clashes
+are auto-resolved (`photo (1).jpg`, `(2)`…).
+
+---
+
 ## Notes & safety
 
-- **Nothing is permanently deleted.** The janitor's "sweep" and the duplicate
-  finder's removals both send files to the **Recycle Bin**, so anything caught by
-  mistake is one restore away. The duplicate finder also *always keeps one copy* of
-  every file — a duplicate group is only ever thinned, never emptied.
+- **Nothing is permanently deleted.** The janitor's "sweep", the duplicate finder's
+  removals, and the big-file finder's `-Apply` all send files to the **Recycle Bin**,
+  so anything caught by mistake is one restore away. The duplicate finder also *always
+  keeps one copy* of every file — a group is only ever thinned, never emptied.
+- **The photo organizer never deletes at all** — it only moves or copies.
+- **The big-file finder won't clear files on size alone** — `-Apply` requires a
+  staleness filter (or an explicit `-Force`), so "big" is never mistaken for "junk".
 - **Game Mode is reversible even if the state file is lost** — worst case, OFF drops
   you back to the Balanced power plan and moves on.
-- All three scripts are commented top-to-bottom; the config you'd want to tweak
-  (`$Categories`, `$HogProcesses`, `$Extensions`) sits at the top of each file.
+- All five scripts are commented top-to-bottom; the config you'd want to tweak
+  (`$Categories`, `$HogProcesses`, `$Extensions`, `$ImageExt`) sits at the top of each file.
 - Built and reviewed on macOS, so I couldn't execute them against a live Windows box
   here. The logic is standard PowerShell 5.1+/7+; if anything misbehaves on first run,
   paste me the error and I'll fix it fast.
