@@ -1,13 +1,14 @@
 # Windows QoL — Astraea's toolkit for Allysa ✨
 
-Two everyday-life automations for your Windows desktop & laptop. No dev stuff — just
-a tidier machine and a cleaner gaming session. Both are plain PowerShell, safe by
-default, and easy to schedule or bind to a hotkey.
+Everyday-life automations for your Windows desktop & laptop. No dev stuff — just a
+tidier machine, a cleaner gaming session, and a way to reclaim disk space. All plain
+PowerShell, safe by default, and easy to schedule or bind to a hotkey.
 
 | Script | What it does | Safety |
 |--------|--------------|--------|
 | `downloads-janitor.ps1` | Sorts your Downloads by file type + sweeps stale files to the Recycle Bin | **Dry-run by default**, deletes only to Recycle Bin (recoverable) |
 | `game-mode.ps1` | One toggle: closes background hogs + max power plan for gaming, then restores everything | **Fully reversible** — remembers your real state |
+| `duplicate-finder.ps1` | Finds byte-identical media (photos, video, music) and reclaims the space | **Report-only by default**, always keeps one copy, removes to Recycle Bin |
 
 ---
 
@@ -117,14 +118,67 @@ can bind the same command to any key.
 
 ---
 
+## 3. Duplicate Finder
+
+Finds **true** duplicates — files whose *bytes* are identical, not just their names.
+So "IMG_4471.jpg" and "beach copy.jpg" get caught, and two different photos that
+happen to share a name do **not**.
+
+**Always report first** — it lists every duplicate group and how much space you'd
+reclaim, and changes nothing:
+
+```powershell
+.\duplicate-finder.ps1
+```
+
+That scans your **Pictures, Videos, and Music** folders by default. Happy with what
+it found? Remove the extra copies for real (each group always keeps one; the rest go
+to the Recycle Bin):
+
+```powershell
+.\duplicate-finder.ps1 -Apply
+```
+
+**Handy variants:**
+
+```powershell
+# Just duplicate photos, under a specific drive
+.\duplicate-finder.ps1 -Path "D:\Photos" -Category Images
+
+# Scan two folders; keep the copy that already lives in your library
+.\duplicate-finder.ps1 -Apply -Path "$env:USERPROFILE\Pictures","$env:USERPROFILE\Downloads" -PreferKeep '\Pictures\'
+
+# Any file type (not just media) in Downloads, and save a CSV report
+.\duplicate-finder.ps1 -Path "$env:USERPROFILE\Downloads" -Category All -CsvPath dupes.csv
+
+# Only the top level of a folder (don't descend into sub-folders)
+.\duplicate-finder.ps1 -Path "E:\Camera" -NoRecurse
+```
+
+**Which copy survives?** By default the **oldest** file in each group (usually the
+real original). Change it with `-Keep Newest` or `-Keep ShortestPath`, and override
+everything with `-PreferKeep '<path fragment>'` — any copy whose path contains that
+fragment is the one kept.
+
+**Why it's fast on big libraries:** it never reads more than it must. Files with a
+unique size are skipped without ever being opened; same-size files get a cheap
+64 KB head+tail fingerprint; only the survivors get a full SHA-256 (that hash is the
+final word — same hash means byte-for-byte identical). `-Category` picks the media
+(`Media` = images+video+audio, the default; or `Images` / `Video` / `Audio` / `All`),
+and `-MinSizeKB` (default 10) skips tiny files like thumbnails.
+
+---
+
 ## Notes & safety
 
-- **Nothing is permanently deleted.** The janitor's "sweep" sends files to the
-  **Recycle Bin**, so anything caught by mistake is one restore away.
+- **Nothing is permanently deleted.** The janitor's "sweep" and the duplicate
+  finder's removals both send files to the **Recycle Bin**, so anything caught by
+  mistake is one restore away. The duplicate finder also *always keeps one copy* of
+  every file — a duplicate group is only ever thinned, never emptied.
 - **Game Mode is reversible even if the state file is lost** — worst case, OFF drops
   you back to the Balanced power plan and moves on.
-- Both scripts are commented top-to-bottom; the config you'd want to tweak
-  (`$Categories`, `$HogProcesses`) sits at the top of each file.
+- All three scripts are commented top-to-bottom; the config you'd want to tweak
+  (`$Categories`, `$HogProcesses`, `$Extensions`) sits at the top of each file.
 - Built and reviewed on macOS, so I couldn't execute them against a live Windows box
   here. The logic is standard PowerShell 5.1+/7+; if anything misbehaves on first run,
   paste me the error and I'll fix it fast.
