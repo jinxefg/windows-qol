@@ -11,6 +11,8 @@ All plain PowerShell, safe by default, and easy to schedule or bind to a hotkey.
 | `duplicate-finder.ps1` | Finds byte-identical media (photos, video, music) and reclaims the space | **Report-only by default**, always keeps one copy, removes to Recycle Bin |
 | `big-file-finder.ps1` | Surfaces your biggest space hogs with size, age + last-opened — so you know what's safe to clear | **Report-only**; clearing is gated behind a staleness filter |
 | `photo-organizer.ps1` | Sorts photos/videos into `Year\Month` folders by the date the shot was *taken* (EXIF) | **Dry-run by default**, only ever moves/copies — **never deletes** |
+| `startup-auditor.ps1` | Lists everything that launches at login/boot (Run keys, Startup folders, logon tasks) and toggles any one off/on | **Report-only**; toggling is reversible (same flags Task Manager uses), never deletes |
+| `folder-shortcut-sweeper.ps1` | Clears dead `.lnk` shortcuts (missing targets) + completely empty folders left after uninstalls | **Dry-run by default**, removes only to Recycle Bin (recoverable) |
 
 ---
 
@@ -258,19 +260,118 @@ are auto-resolved (`photo (1).jpg`, `(2)`…).
 
 ---
 
+## 6. Startup Auditor
+
+See *everything* that launches when you log in or boot — not just the Startup folder,
+but the Registry Run keys and the scheduled tasks that modern apps hide their autostart
+in. **Report-only** by default:
+
+```powershell
+.\startup-auditor.ps1
+```
+
+Each entry shows `[ON]`/`[off]`, its name, and what it actually runs, grouped by source
+(HKCU Run, HKLM Run, Startup folders, logon/boot tasks). Windows' own `\Microsoft\`
+tasks are hidden by default (dozens of internals you won't touch) — add
+`-IncludeMicrosoftTasks` to see them.
+
+**Turn something off — reversibly:**
+
+```powershell
+.\startup-auditor.ps1 -Disable "Spotify"    # off at next login
+.\startup-auditor.ps1 -Enable  "Spotify"    # back on
+```
+
+Name-matching is a case-insensitive substring; if it's ambiguous the script lists the
+candidates and asks you to be specific. **Nothing is deleted.** For Run keys and
+Startup-folder items it writes the *exact same enable/disable flag Task Manager uses*
+(`...\Explorer\StartupApproved\*`), so your original command is untouched, the item
+shows as "Disabled" in Task Manager, and you can flip it back either here or there.
+Scheduled tasks use `Disable-ScheduledTask` / `Enable-ScheduledTask`.
+
+**Handy variants:**
+
+```powershell
+# Only show entries mentioning "update"
+.\startup-auditor.ps1 -Name update
+
+# Dump the whole audit to a spreadsheet
+.\startup-auditor.ps1 -CsvPath startup.csv
+```
+
+> **Admin note:** reporting needs no special rights. Changing an **HKLM** (all-users)
+> entry or a system scheduled task needs an **admin** PowerShell — the script tells you
+> when, instead of failing quietly. Your own (HKCU) entries toggle without elevation.
+
+---
+
+## 7. Empty-Folder & Broken-Shortcut Sweeper
+
+Clears the litter that uninstalls and cleanups leave behind: **dead `.lnk` shortcuts**
+whose target no longer exists, and **folders that have gone completely empty**.
+**Always dry-run first** — it lists what it *would* remove and changes nothing:
+
+```powershell
+.\folder-shortcut-sweeper.ps1
+```
+
+Happy with the list? Send it to the Recycle Bin:
+
+```powershell
+.\folder-shortcut-sweeper.ps1 -Apply
+```
+
+By default it sweeps a **safe clutter set** — Desktop, Downloads, Documents, and your
+Start Menu shortcuts — the places this junk actually collects. It skips hidden/system
+folders and app-data locations (`AppData`, `Windows`, `$Recycle.Bin`, `.git`,
+`node_modules`, OneDrive) so nothing an app relies on gets touched, and it never
+removes a folder you pointed it at — only empty folders *inside* it.
+
+**Handy variants:**
+
+```powershell
+# Only sweep empty folders, on the D: drive
+.\folder-shortcut-sweeper.ps1 -Path "D:\" -NoShortcuts -Apply
+
+# Only hunt broken shortcuts (Desktop + Downloads + Start Menu)
+.\folder-shortcut-sweeper.ps1 -NoEmptyFolders
+
+# Count a folder as empty even if it only holds desktop.ini / Thumbs.db
+.\folder-shortcut-sweeper.ps1 -IgnoreJunk
+```
+
+**What counts as "broken":** only a shortcut whose target is a real **local** path
+that's missing. Shortcuts with no target (Microsoft Store / MSI apps) and ones pointing
+at a **network** path are left alone — they can't be verified safely.
+
+> **Removable-drive caveat:** a shortcut to a file on a USB stick or external drive
+> that's currently **unplugged** will look "broken" (its target isn't found). It's
+> dry-run first for exactly this reason — eyeball the list before `-Apply`. Reconnect
+> the drive and the shortcut reads as fine again.
+
+**Empty folders** are reported as the **top of each empty branch** — one line covers a
+whole empty sub-tree, and removing it takes the empty children with it.
+
+---
+
 ## Notes & safety
 
 - **Nothing is permanently deleted.** The janitor's "sweep", the duplicate finder's
-  removals, and the big-file finder's `-Apply` all send files to the **Recycle Bin**,
-  so anything caught by mistake is one restore away. The duplicate finder also *always
-  keeps one copy* of every file — a group is only ever thinned, never emptied.
+  removals, the big-file finder's `-Apply`, and the sweeper's `-Apply` all send items to
+  the **Recycle Bin**, so anything caught by mistake is one restore away. The duplicate
+  finder also *always keeps one copy* of every file — a group is only ever thinned, never emptied.
 - **The photo organizer never deletes at all** — it only moves or copies.
 - **The big-file finder won't clear files on size alone** — `-Apply` requires a
   staleness filter (or an explicit `-Force`), so "big" is never mistaken for "junk".
+- **The startup auditor never deletes a startup entry** — disabling writes the same
+  reversible on/off flag Task Manager uses; your original command stays put.
+- **The sweeper only touches empty folders and truly-dead shortcuts** — it skips
+  hidden/system and app-data paths, and never removes a folder you pointed it at.
 - **Game Mode is reversible even if the state file is lost** — worst case, OFF drops
   you back to the Balanced power plan and moves on.
-- All five scripts are commented top-to-bottom; the config you'd want to tweak
-  (`$Categories`, `$HogProcesses`, `$Extensions`, `$ImageExt`) sits at the top of each file.
+- All seven scripts are commented top-to-bottom; the config you'd want to tweak
+  (`$Categories`, `$HogProcesses`, `$Extensions`, `$ImageExt`, `$RunKeys`,
+  `$ExcludeFragments`) sits at the top of each file.
 - Built and reviewed on macOS, so I couldn't execute them against a live Windows box
   here. The logic is standard PowerShell 5.1+/7+; if anything misbehaves on first run,
   paste me the error and I'll fix it fast.
